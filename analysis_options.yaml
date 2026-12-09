@@ -10,6 +10,10 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  errors:
+    # Flutter recente segnala material.dart come deprecato (info):
+    # non deve bloccare analisi e compilazione.
+    deprecated_member_use: ignore
   exclude:
     - build/**
     - android/**

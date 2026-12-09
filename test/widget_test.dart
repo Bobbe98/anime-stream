@@ -51,6 +51,8 @@ void main() {
     await tester.tap(find.text('Liste'));
     await tester.pumpAndSettle();
     expect(find.text('La Lama del Crepuscolo'), findsWidgets);
+    await tester.ensureVisible(find.text('Download'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Download'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Nessun episodio scaricato'), findsOneWidget);
@@ -73,6 +75,8 @@ void main() {
 
     // Anime reali (AniList finto): uscite, scheda e "Dove guardarlo".
     await tester.tap(find.text('Anime'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Uscite'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Oggi'), findsOneWidget);
     expect(find.text('Test Blade'), findsWidgets);
