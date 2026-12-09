@@ -8,6 +8,7 @@ import '../state/downloads.dart';
 import '../theme.dart';
 import '../widgets/anime_cover.dart';
 import '../widgets/cards.dart';
+import 'anime_detail_screen.dart';
 import 'anime_screen.dart';
 
 class MyListsScreen extends StatelessWidget {
@@ -15,9 +16,11 @@ class MyListsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final watched = context.watch<AppState>().completedList.length;
+    final state = context.watch<AppState>();
+    final watched = state.completedList.length;
+    final plan = state.planToWatchList.length;
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: const Text(
@@ -29,6 +32,7 @@ class MyListsScreen extends StatelessWidget {
             tabAlignment: TabAlignment.start,
             tabs: [
               const Tab(text: 'La mia lista'),
+              Tab(text: 'Da vedere ($plan)'),
               Tab(text: 'Visti ($watched)'),
               const Tab(text: 'Cronologia'),
               const Tab(text: 'Download'),
@@ -36,7 +40,13 @@ class MyListsScreen extends StatelessWidget {
           ),
         ),
         body: const TabBarView(
-          children: [_Watchlist(), _Watched(), _History(), _Downloads()],
+          children: [
+            _Watchlist(),
+            _PlanToWatch(),
+            _Watched(),
+            _History(),
+            _Downloads(),
+          ],
         ),
       ),
     );
@@ -152,6 +162,166 @@ class _SavedGrid extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Anime da vedere, con piattaforme ed episodi in streaming ufficiali.
+class _PlanToWatch extends StatelessWidget {
+  const _PlanToWatch();
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = context.watch<AppState>().planToWatchList;
+    if (plan.isEmpty) {
+      return const _Empty(
+        icon: Icons.playlist_play_outlined,
+        text:
+            'Non hai ancora anime da vedere.\n'
+            'Apri la scheda di un anime e tocca "Da vedere": '
+            'qui troverai le piattaforme e gli episodi in streaming.',
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: plan.length,
+      itemBuilder: (context, i) => _PlanTile(saved: plan[i]),
+    );
+  }
+}
+
+class _PlanTile extends StatefulWidget {
+  const _PlanTile({required this.saved});
+
+  final SavedAnime saved;
+
+  @override
+  State<_PlanTile> createState() => _PlanTileState();
+}
+
+class _PlanTileState extends State<_PlanTile> {
+  Future<AnimeDetail>? _future;
+
+  void _load(bool expanded) {
+    if (expanded && _future == null) {
+      setState(() {
+        _future = context.read<AniListClient>().detail(widget.saved.id);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = widget.saved;
+    final summary = AnimeSummary(
+      id: saved.id,
+      title: saved.title,
+      cover: saved.cover,
+      coverLarge: saved.cover,
+      episodes: saved.totalEpisodes,
+      genres: saved.genres,
+    );
+    return ExpansionTile(
+      onExpansionChanged: _load,
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: 44,
+          height: 62,
+          child: AnimeCover(url: saved.cover),
+        ),
+      ),
+      title: Text(
+        saved.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        saved.totalEpisodes == null
+            ? 'Episodi in streaming'
+            : '${saved.totalEpisodes} episodi · streaming ufficiale',
+        style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+      ),
+      children: [
+        if (_future == null)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: CircularProgressIndicator(),
+          )
+        else
+          FutureBuilder<AnimeDetail>(
+            future: _future,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: CircularProgressIndicator(),
+                );
+              }
+              final detail = snap.data;
+              if (detail == null) {
+                return const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Text(
+                    'Impossibile caricare lo streaming ora. Riprova più tardi.',
+                    style: TextStyle(color: AppColors.textMuted),
+                  ),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (detail.streaming.isEmpty &&
+                        detail.officialEpisodes.isEmpty)
+                      const Text(
+                        'AniList non indica ancora piattaforme ufficiali '
+                        'per questo anime.',
+                        style: TextStyle(color: AppColors.textMuted),
+                      ),
+                    if (detail.streaming.isNotEmpty)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final link in detail.streaming)
+                            FilledButton.tonalIcon(
+                              onPressed: () => openLink(context, link.url),
+                              icon: const Icon(Icons.play_circle_outline),
+                              label: Text(
+                                link.language == null
+                                    ? link.site
+                                    : '${link.site} (${link.language})',
+                              ),
+                            ),
+                        ],
+                      ),
+                    for (final episode in detail.officialEpisodes)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.play_arrow_outlined),
+                        title: Text(
+                          episode.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text('Su ${episode.site}'),
+                        trailing: const Icon(Icons.open_in_new, size: 18),
+                        onTap: () => openLink(context, episode.url),
+                      ),
+                    TextButton.icon(
+                      onPressed: () => openAnime(context, summary),
+                      icon: const Icon(Icons.info_outline),
+                      label: const Text('Apri la scheda'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }
