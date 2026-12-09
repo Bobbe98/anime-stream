@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/anilist.dart';
+import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/anime_cover.dart';
 import 'anime_detail_screen.dart';
@@ -35,6 +36,9 @@ class _AnimeScreenState extends State<AnimeScreen> {
   }
 
   void _onSearch(String text) {
+    // Ricostruisce subito, così il pulsante di cancellazione compare
+    // appena si scrive (non solo dopo il debounce della ricerca).
+    setState(() {});
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 450), () {
       if (mounted) setState(() => _query = text.trim());
@@ -45,7 +49,7 @@ class _AnimeScreenState extends State<AnimeScreen> {
   Widget build(BuildContext context) {
     const categories = AnimeCategory.values;
     return DefaultTabController(
-      length: categories.length + 1,
+      length: categories.length + 2,
       child: Scaffold(
         appBar: AppBar(
           title: TextField(
@@ -61,6 +65,7 @@ class _AnimeScreenState extends State<AnimeScreen> {
                       tooltip: 'Cancella',
                       icon: const Icon(Icons.close),
                       onPressed: () {
+                        _debounce?.cancel();
                         _search.clear();
                         setState(() => _query = '');
                       },
@@ -80,6 +85,7 @@ class _AnimeScreenState extends State<AnimeScreen> {
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
                   tabs: [
+                    const Tab(text: 'Per te'),
                     const Tab(text: 'Uscite'),
                     for (final c in categories)
                       Tab(
@@ -98,6 +104,7 @@ class _AnimeScreenState extends State<AnimeScreen> {
               )
             : TabBarView(
                 children: [
+                  const _ForYouView(),
                   const _ScheduleView(),
                   for (final c in categories) _AnimeGrid(category: c),
                 ],
@@ -183,6 +190,7 @@ class _AnimeGridState extends State<_AnimeGrid>
         ),
       );
     }
+    final appState = context.watch<AppState>();
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n.metrics.extentAfter < 600) _loadMore();
@@ -202,8 +210,11 @@ class _AnimeGridState extends State<_AnimeGrid>
               itemCount: _items.length,
               itemBuilder: (context, i) {
                 final a = _items[i];
+                final saved = appState.savedAnime(a.id);
                 return AnimeCard(
                   anime: a,
+                  status: saved?.status,
+                  episodesWatched: saved?.episodesWatched ?? 0,
                   badge: a.nextEpisode != null && a.nextAiringAt != null
                       ? 'Ep. ${a.nextEpisode} ${countdown(a.nextAiringAt!)}'
                       : null,
@@ -233,6 +244,129 @@ class _AnimeGridState extends State<_AnimeGrid>
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "Per te": qualcosa di nuovo da scoprire, dai generi degli anime
+/// visti o salvati (o dai più seguiti, se non ce ne sono ancora).
+/// Gli anime già seguiti sono esclusi.
+class _ForYouView extends StatefulWidget {
+  const _ForYouView();
+
+  @override
+  State<_ForYouView> createState() => _ForYouViewState();
+}
+
+class _ForYouViewState extends State<_ForYouView>
+    with AutomaticKeepAliveClientMixin {
+  Future<List<AnimeSummary>>? _future;
+  String? _signature;
+  List<String> _genres = const [];
+  int _page = 1;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  void _load(AppState state) {
+    _genres = state.favoriteGenres;
+    _future = context.read<AniListClient>().suggestions(
+      genres: _genres,
+      excludeIds: state.knownRealIds,
+      page: _page,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final state = context.watch<AppState>();
+    // Ricarica quando cambiano gusti o anime seguiti (es. dopo aver
+    // segnato un anime come visto nella sua scheda).
+    final known = state.knownRealIds.toList()..sort();
+    final signature = '${state.favoriteGenres.join(',')}|${known.join(',')}';
+    if (signature != _signature) {
+      _signature = signature;
+      _page = 1;
+      _load(state);
+    }
+    return FutureBuilder<List<AnimeSummary>>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return _ErrorState(
+            error: snap.error!,
+            onRetry: () => setState(() => _load(state)),
+          );
+        }
+        if (!snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final items = snap.data!;
+        return CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Text(
+                  _genres.isEmpty
+                      ? 'Qualcosa di nuovo: i più seguiti del momento. '
+                            'Segna qualche anime come visto e i suggerimenti '
+                            'si adatteranno ai tuoi gusti.'
+                      : 'Qualcosa di nuovo per te, dai generi che guardi '
+                            'di più: ${_genres.join(', ')}.',
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+            ),
+            if (items.isEmpty)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(
+                    child: Text(
+                      'Nessun suggerimento nuovo per ora.',
+                      style: TextStyle(color: AppColors.textMuted),
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                sliver: SliverGrid.builder(
+                  gridDelegate:
+                      const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 160,
+                        mainAxisSpacing: 16,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 0.52,
+                      ),
+                  itemCount: items.length,
+                  itemBuilder: (context, i) => AnimeCard(
+                    anime: items[i],
+                    onTap: () => openAnime(context, items[i]),
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 32),
+                child: Center(
+                  child: OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      _page++;
+                      _load(state);
+                    }),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Altri suggerimenti'),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

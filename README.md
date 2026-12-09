@@ -8,7 +8,7 @@ App Flutter di streaming anime ispirata all'esperienza di Crunchyroll, con **nom
 
 ## Funzioni
 
-- **Anime reali** (tab *Anime*, dati da [AniList](https://anilist.co)): il catalogo vero di tutti gli anime con copertine, trama, studio, voto, episodi e conto alla rovescia del prossimo episodio. Ci sono le uscite dei prossimi 7 giorni giorno per giorno, poi *Di tendenza*, *Stagione corrente*, *In corso*, *In arrivo*, *Concluse* e la ricerca su tutto il catalogo. Per ogni anime c'è **Dove guardarlo**, con i link alle piattaforme ufficiali (Crunchyroll, Netflix, YouTube…), il trailer e gli episodi ufficiali. Gli anime si possono salvare nella propria lista.
+- **Anime reali** (tab *Anime*, dati da [AniList](https://anilist.co)): il catalogo vero di tutti gli anime con copertine, trama, studio, voto, episodi e conto alla rovescia del prossimo episodio. Ci sono le uscite dei prossimi 7 giorni giorno per giorno, poi *Di tendenza*, *Stagione corrente*, *In corso*, *In arrivo*, *Concluse* e la ricerca su tutto il catalogo. Per ogni anime c'è **Dove guardarlo**, con i link alle piattaforme ufficiali (Crunchyroll, Netflix, YouTube…), il trailer e gli episodi ufficiali. Ogni anime si può segnare come **da vedere**, **in corso** (con gli episodi visti) o **visto** dalla sua scheda; nel catalogo un'etichetta sulla copertina mostra lo stato. Il tab *Per te* propone sempre qualcosa di nuovo dai generi degli anime visti o salvati, escludendo quelli già seguiti (senza ancora nessun anime segnato, mostra i più seguiti del momento).
   Gli episodi delle serie vere sono protetti da copyright, quindi l'app non li trasmette: rimanda a chi ha la licenza.
 - **Home**: carosello in evidenza a scorrimento automatico, "Continua a guardare", simulcast, popolari, novità, doppiati e righe per genere.
 - **Scheda serie**: info, valutazione, generi, stagioni, lista episodi con avanzamento, "Segna come visto" e "Più come questo".
@@ -18,7 +18,7 @@ App Flutter di streaming anime ispirata all'esperienza di Crunchyroll, con **nom
 - **Calendario**: giorno per giorno, con oggi già selezionato e due viste: *In corso* (i simulcast settimanali) e *Concluse* (solo le serie finite, divise per il giorno in cui andavano in onda, con quanti episodi hai visto).
 - **Serie concluse** anche nella home e come filtro in Sfoglia.
 - **Sfoglia e ricerca**: ricerca che ignora maiuscole e accenti (anche per titolo originale e studio), filtri per genere, "Solo DUB" e ordinamento.
-- **Le mie liste**: la tua lista, la cronologia (con il tempo che manca alla fine di ogni episodio) e i download.
+- **Le mie liste**: da vedere e in corso, la lista **Visti** con tutti gli anime segnati come visti e il loro conteggio, la cronologia (con il tempo che manca alla fine di ogni episodio) e i download.
 - **Premium (demo)**: alcuni episodi sono bloccati e si sbloccano con "AniWave Fan" in modalità demo, senza nessun pagamento.
 - **Account**: nome e avatar del profilo, riproduzione automatica, cancellazione della cronologia.
 - Tutto viene **salvato sul dispositivo** (SharedPreferences).

@@ -15,24 +15,28 @@ class MyListsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final watched = context.watch<AppState>().completedList.length;
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text(
             'Le mie liste',
             style: TextStyle(fontWeight: FontWeight.w800),
           ),
-          bottom: const TabBar(
+          bottom: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
-              Tab(text: 'La mia lista'),
-              Tab(text: 'Cronologia'),
-              Tab(text: 'Download'),
+              const Tab(text: 'La mia lista'),
+              Tab(text: 'Visti ($watched)'),
+              const Tab(text: 'Cronologia'),
+              const Tab(text: 'Download'),
             ],
           ),
         ),
         body: const TabBarView(
-          children: [_Watchlist(), _History(), _Downloads()],
+          children: [_Watchlist(), _Watched(), _History(), _Downloads()],
         ),
       ),
     );
@@ -81,8 +85,9 @@ class _Watchlist extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final list = state.watchlist;
-    final real = state.realList;
-    if (list.isEmpty && real.isEmpty) {
+    final plan = state.planToWatchList;
+    final watching = state.watchingList;
+    if (list.isEmpty && plan.isEmpty && watching.isEmpty) {
       return const _Empty(
         icon: Icons.bookmark_border,
         text:
@@ -92,28 +97,13 @@ class _Watchlist extends StatelessWidget {
     }
     return CustomScrollView(
       slivers: [
-        if (real.isNotEmpty) ...[
-          const SliverToBoxAdapter(child: SectionHeader('Anime salvati')),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverGrid.builder(
-              gridDelegate: _grid,
-              itemCount: real.length,
-              itemBuilder: (context, i) {
-                final saved = real[i];
-                final summary = AnimeSummary(
-                  id: saved.id,
-                  title: saved.title,
-                  cover: saved.cover,
-                  coverLarge: saved.cover,
-                );
-                return AnimeCard(
-                  anime: summary,
-                  onTap: () => openAnime(context, summary),
-                );
-              },
-            ),
-          ),
+        if (watching.isNotEmpty) ...[
+          const SliverToBoxAdapter(child: SectionHeader('In corso')),
+          _SavedGrid(items: watching),
+        ],
+        if (plan.isNotEmpty) ...[
+          const SliverToBoxAdapter(child: SectionHeader('Da vedere')),
+          _SavedGrid(items: plan),
         ],
         if (list.isNotEmpty) ...[
           const SliverToBoxAdapter(child: SectionHeader('Serie AniWave')),
@@ -126,6 +116,72 @@ class _Watchlist extends StatelessWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// Griglia di anime reali salvati, con indicatore di stato.
+class _SavedGrid extends StatelessWidget {
+  const _SavedGrid({required this.items});
+
+  final List<SavedAnime> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverGrid.builder(
+        gridDelegate: _Watchlist._grid,
+        itemCount: items.length,
+        itemBuilder: (context, i) {
+          final saved = items[i];
+          final summary = AnimeSummary(
+            id: saved.id,
+            title: saved.title,
+            cover: saved.cover,
+            coverLarge: saved.cover,
+            episodes: saved.totalEpisodes,
+            genres: saved.genres,
+          );
+          return AnimeCard(
+            anime: summary,
+            status: saved.status,
+            episodesWatched: saved.episodesWatched,
+            onTap: () => openAnime(context, summary),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Tutti gli anime segnati come visti.
+class _Watched extends StatelessWidget {
+  const _Watched();
+
+  @override
+  Widget build(BuildContext context) {
+    final watched = context.watch<AppState>().completedList;
+    if (watched.isEmpty) {
+      return const _Empty(
+        icon: Icons.check_circle_outline,
+        text:
+            'Non hai ancora segnato nessun anime come visto.\n'
+            'Apri la scheda di un anime e tocca "Visto".',
+      );
+    }
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: SectionHeader(
+            watched.length == 1
+                ? '1 anime visto'
+                : '${watched.length} anime visti',
+          ),
+        ),
+        _SavedGrid(items: watched),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
   }

@@ -9,10 +9,10 @@ import '../widgets/anime_cover.dart';
 import '../widgets/cards.dart';
 
 Future<void> openLink(BuildContext context, String url) async {
-  final ok = await launchUrl(
-    Uri.parse(url),
-    mode: LaunchMode.externalApplication,
-  );
+  final uri = Uri.tryParse(url);
+  final ok =
+      uri != null &&
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) {
     ScaffoldMessenger.of(
       context,
@@ -84,6 +84,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               SliverToBoxAdapter(
                 child: _Header(anime: a, detail: detail),
               ),
+              SliverToBoxAdapter(child: _StatusControls(anime: a)),
               if (snap.hasError)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -194,11 +195,123 @@ class _ListButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final inList = state.inRealList(anime.id);
+    final status = state.animeStatusOf(anime.id);
+    final inList = status == AnimeWatchStatus.planToWatch;
     return IconButton(
-      tooltip: inList ? 'Rimuovi dalla lista' : 'Aggiungi alla lista',
-      icon: Icon(inList ? Icons.bookmark : Icons.bookmark_border),
-      onPressed: () => state.toggleRealList(anime.id, anime.title, anime.cover),
+      tooltip: switch (status) {
+        AnimeWatchStatus.planToWatch => 'Rimuovi dalla lista',
+        AnimeWatchStatus.watching => 'In corso',
+        AnimeWatchStatus.completed => 'Visto',
+        null => 'Aggiungi alla lista',
+      },
+      icon: Icon(
+        switch (status) {
+          AnimeWatchStatus.completed => Icons.check_circle,
+          AnimeWatchStatus.watching => Icons.play_circle,
+          _ => inList ? Icons.bookmark : Icons.bookmark_border,
+        },
+      ),
+      onPressed: () => state.toggleRealList(
+        anime.id,
+        anime.title,
+        anime.cover,
+        genres: anime.genres,
+        totalEpisodes: anime.episodes,
+      ),
+    );
+  }
+}
+
+/// Controlli per segnare l'anime: da vedere, in corso o visto,
+/// con il numero di episodi visti.
+class _StatusControls extends StatelessWidget {
+  const _StatusControls({required this.anime});
+
+  final AnimeSummary anime;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final saved = state.savedAnime(anime.id);
+    final total = anime.episodes ?? saved?.totalEpisodes;
+    final watched = saved?.episodesWatched ?? 0;
+    void setStatus(AnimeWatchStatus status) => state.setAnimeStatus(
+      anime.id,
+      anime.title,
+      anime.cover,
+      status,
+      genres: anime.genres,
+      totalEpisodes: total,
+    );
+    void setWatched(int value) => state.setEpisodesWatched(
+      anime.id,
+      anime.title,
+      anime.cover,
+      value,
+      genres: anime.genres,
+      totalEpisodes: total,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Il tuo stato',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final status in AnimeWatchStatus.values)
+                ChoiceChip(
+                  label: Text(status.label),
+                  selected: saved?.status == status,
+                  onSelected: (_) => setStatus(status),
+                ),
+              if (saved != null)
+                ActionChip(
+                  avatar: const Icon(Icons.close, size: 16),
+                  label: const Text('Rimuovi'),
+                  onPressed: () => state.removeRealAnime(anime.id),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Text('Episodi visti'),
+              const SizedBox(width: 12),
+              IconButton(
+                tooltip: 'Un episodio in meno',
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: watched > 0 ? () => setWatched(watched - 1) : null,
+              ),
+              Text(
+                total != null ? '$watched / $total' : '$watched',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              IconButton(
+                tooltip: 'Un episodio in più',
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: total == null || watched < total
+                    ? () => setWatched(watched + 1)
+                    : null,
+              ),
+              if (total != null && watched > 0 && watched < total)
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: watched / total,
+                    minHeight: 4,
+                    backgroundColor: Colors.white12,
+                    color: AppColors.accent2,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

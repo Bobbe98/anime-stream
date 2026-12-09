@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:aniwave/data/anilist.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'support/fake_anilist.dart';
 
@@ -46,5 +50,45 @@ void main() {
     expect(countdown(DateTime(2026, 1, 3, 16), now: now), 'tra 2 g 4 h');
     expect(countdown(DateTime(2026, 1, 1, 12, 35), now: now), 'tra 35 min');
     expect(countdown(DateTime(2026, 1, 1, 11), now: now), 'uscito');
+  });
+
+  test('suggerimenti per generi, esclusi gli anime già seguiti', () async {
+    final items = await fakeAniList().suggestions(
+      genres: ['Action'],
+      excludeIds: {1},
+    );
+    expect(items.map((a) => a.title), ['Test Garden']);
+  });
+
+  test('richieste identiche in corso e cache fanno una sola chiamata',
+      () async {
+    var calls = 0;
+    final client = AniListClient(
+      client: MockClient((http.Request req) async {
+        calls++;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'Page': {
+                'pageInfo': {'hasNextPage': false},
+                'media': [fakeMedia(1, 'Test Blade')],
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final results = await Future.wait([
+      client.browse(category: AnimeCategory.trending),
+      client.browse(category: AnimeCategory.trending),
+    ]);
+    expect(results.first.items.single.title, 'Test Blade');
+    expect(calls, 1);
+    // Seconda volta: risposta dalla cache, nessuna nuova chiamata.
+    await client.browse(category: AnimeCategory.trending);
+    expect(calls, 1);
   });
 }

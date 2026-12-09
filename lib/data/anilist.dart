@@ -13,8 +13,15 @@ class AniListClient {
   static const _timeout = Duration(seconds: 20);
   static const _cacheFor = Duration(minutes: 10);
 
+  /// Limite della cache in memoria (le voci più vecchie vengono scartate).
+  static const _maxCacheEntries = 60;
+
   final http.Client _client;
   final Map<String, (DateTime, Object)> _cache = {};
+
+  /// Richieste identiche già in corso: chi arriva dopo aspetta la stessa
+  /// risposta invece di fare un'altra chiamata di rete.
+  final Map<String, Future<Map<String, dynamic>>> _inFlight = {};
 
   static const _card = '''
 fragment card on Media {
@@ -28,12 +35,34 @@ fragment card on Media {
   Future<Map<String, dynamic>> _query(
     String query,
     Map<String, dynamic> variables,
-  ) async {
+  ) {
     final key = jsonEncode([query, variables]);
-    final cached = _cache[key];
-    if (cached != null && DateTime.now().difference(cached.$1) < _cacheFor) {
-      return cached.$2 as Map<String, dynamic>;
+    final cached = _cache.remove(key);
+    if (cached != null) {
+      if (DateTime.now().difference(cached.$1) < _cacheFor) {
+        _cache[key] = cached; // reinserita in coda: è la più recente
+        return Future.value(cached.$2 as Map<String, dynamic>);
+      }
+      // Scaduta: viene buttata e si richiede da capo.
     }
+    return _inFlight.putIfAbsent(key, () async {
+      try {
+        final data = await _fetch(query, variables);
+        _cache[key] = (DateTime.now(), data);
+        while (_cache.length > _maxCacheEntries) {
+          _cache.remove(_cache.keys.first);
+        }
+        return data;
+      } finally {
+        _inFlight.remove(key);
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>> _fetch(
+    String query,
+    Map<String, dynamic> variables,
+  ) async {
     final response = await _client
         .post(
           _endpoint,
@@ -53,9 +82,7 @@ fragment card on Media {
     if (response.statusCode != 200 || body is! Map || body['data'] == null) {
       throw AniListException('AniList non risponde (${response.statusCode}).');
     }
-    final data = body['data'] as Map<String, dynamic>;
-    _cache[key] = (DateTime.now(), data);
-    return data;
+    return body['data'] as Map<String, dynamic>;
   }
 
   /// Una pagina di anime: per tendenza, stagione, conclusi o ricerca.
@@ -91,6 +118,40 @@ $_card''', vars);
       for (final m in p['media'] as List)
         AnimeSummary.fromJson(m as Map<String, dynamic>),
     ], hasNextPage: (p['pageInfo'] as Map)['hasNextPage'] == true);
+  }
+
+  /// Suggerimenti "qualcosa di nuovo": anime popolari dei [genres] indicati,
+  /// escludendo gli id già seguiti. Senza generi usa quelli di tendenza.
+  Future<List<AnimeSummary>> suggestions({
+    List<String> genres = const [],
+    Set<int> excludeIds = const {},
+    int page = 1,
+  }) async {
+    final List<AnimeSummary> items;
+    if (genres.isEmpty) {
+      items = (await browse(
+        category: AnimeCategory.trending,
+        page: page,
+      )).items;
+    } else {
+      final data = await _query('''
+query (\$page: Int, \$genres: [String]) {
+  Page(page: \$page, perPage: 30) {
+    media(type: ANIME, sort: POPULARITY_DESC, genre_in: \$genres,
+          isAdult: false) { ...card }
+  }
+}
+$_card''', {'page': page, 'genres': genres});
+      final p = data['Page'] as Map<String, dynamic>;
+      items = [
+        for (final m in p['media'] as List)
+          AnimeSummary.fromJson(m as Map<String, dynamic>),
+      ];
+    }
+    return [
+      for (final a in items)
+        if (!a.isAdult && !excludeIds.contains(a.id)) a,
+    ];
   }
 
   /// Episodi in uscita tra [from] e [to], in ordine di orario.
@@ -253,7 +314,7 @@ class AnimeSummary {
       season: j['season'] as String?,
       seasonYear: j['seasonYear'] as int?,
       score: j['averageScore'] as int?,
-      genres: [for (final g in (j['genres'] as List? ?? const [])) g as String],
+      genres: [for (final g in (j['genres'] as List? ?? const [])) '$g'],
       isAdult: j['isAdult'] == true,
       nextEpisode: next?['episode'] as int?,
       nextAiringAt: next == null

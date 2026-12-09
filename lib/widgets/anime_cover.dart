@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/anilist.dart';
+import '../state/app_state.dart';
 import '../theme.dart';
 
 /// Copertina di un anime reale, caricata dal CDN di AniList.
@@ -22,13 +23,24 @@ class AnimeCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final placeholder = _Placeholder(color: color, title: title);
     if (url == null) return placeholder;
-    return Image.network(
-      url!,
-      fit: fit,
-      gaplessPlayback: true,
-      loadingBuilder: (context, child, progress) =>
-          progress == null ? child : placeholder,
-      errorBuilder: (_, _, _) => placeholder,
+    // Decodifica alla dimensione mostrata (x densità schermo) invece che
+    // a piena risoluzione: meno memoria e scorrimento più fluido.
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        int? cacheSize(double extent) =>
+            extent.isFinite ? (extent * dpr).round().clamp(1, 1200).toInt() : null;
+        return Image.network(
+          url!,
+          fit: fit,
+          gaplessPlayback: true,
+          cacheWidth: cacheSize(constraints.maxWidth),
+          cacheHeight: cacheSize(constraints.maxHeight),
+          loadingBuilder: (context, child, progress) =>
+              progress == null ? child : placeholder,
+          errorBuilder: (_, _, _) => placeholder,
+        );
+      },
     );
   }
 }
@@ -79,6 +91,8 @@ class AnimeCard extends StatelessWidget {
     required this.anime,
     required this.onTap,
     this.badge,
+    this.status,
+    this.episodesWatched = 0,
   });
 
   final AnimeSummary anime;
@@ -86,6 +100,10 @@ class AnimeCard extends StatelessWidget {
 
   /// Testo sopra la copertina, es. "Ep. 3 · 17:30".
   final String? badge;
+
+  /// Stato di visione dell'utente, se l'anime è già seguito.
+  final AnimeWatchStatus? status;
+  final int episodesWatched;
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +124,25 @@ class AnimeCard extends StatelessWidget {
                     color: anime.color,
                     title: anime.title,
                   ),
+                  if (status != null)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: _Pill(
+                        icon: switch (status!) {
+                          AnimeWatchStatus.completed => Icons.check_circle,
+                          AnimeWatchStatus.watching => Icons.play_circle,
+                          AnimeWatchStatus.planToWatch => Icons.bookmark,
+                        },
+                        text: status == AnimeWatchStatus.watching &&
+                                episodesWatched > 0
+                            ? 'Ep. $episodesWatched'
+                            : status!.label,
+                        color: status == AnimeWatchStatus.completed
+                            ? AppColors.accent2
+                            : AppColors.accent,
+                      ),
+                    ),
                   if (anime.score != null)
                     Positioned(
                       top: 6,

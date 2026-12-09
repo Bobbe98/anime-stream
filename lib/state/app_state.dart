@@ -48,15 +48,138 @@ class AppState extends ChangeNotifier {
 
   bool inWatchlist(String seriesId) => _watchlist.contains(seriesId);
 
+  /// Tutti gli anime reali seguiti, dal più recente.
   List<SavedAnime> get realList => _realList.values.toList().reversed.toList();
+
+  List<SavedAnime> realListByStatus(AnimeWatchStatus status) =>
+      realList.where((a) => a.status == status).toList();
+
+  List<SavedAnime> get planToWatchList =>
+      realListByStatus(AnimeWatchStatus.planToWatch);
+
+  List<SavedAnime> get watchingList =>
+      realListByStatus(AnimeWatchStatus.watching);
+
+  /// Tutti gli anime reali segnati come visti, dal più recente.
+  List<SavedAnime> get completedList =>
+      realListByStatus(AnimeWatchStatus.completed);
 
   bool inRealList(int id) => _realList.containsKey(id);
 
-  void toggleRealList(int id, String title, String? cover) {
-    if (_realList.remove(id) == null) {
-      _realList[id] = SavedAnime(id, title, cover);
+  SavedAnime? savedAnime(int id) => _realList[id];
+
+  AnimeWatchStatus? animeStatusOf(int id) => _realList[id]?.status;
+
+  /// Id di tutti gli anime già seguiti (da escludere dai suggerimenti).
+  Set<int> get knownRealIds => _realList.keys.toSet();
+
+  /// Generi più frequenti tra visti e salvati (i visti pesano doppio):
+  /// servono a proporre qualcosa di nuovo in linea con i gusti dell'utente.
+  List<String> get favoriteGenres {
+    final counts = <String, int>{};
+    for (final a in _realList.values) {
+      final weight = a.status == AnimeWatchStatus.completed ? 2 : 1;
+      for (final g in a.genres) {
+        counts[g] = (counts[g] ?? 0) + weight;
+      }
+    }
+    final sorted = counts.entries.toList()
+      ..sort((a, b) {
+        final byCount = b.value.compareTo(a.value);
+        return byCount != 0 ? byCount : a.key.compareTo(b.key);
+      });
+    return [for (final e in sorted.take(3)) e.key];
+  }
+
+  /// Segnalibro "da vedere": aggiunge se assente, rimuove se era da vedere.
+  /// Non tocca anime in corso o visti, per non perdere il progresso.
+  void toggleRealList(
+    int id,
+    String title,
+    String? cover, {
+    List<String> genres = const [],
+    int? totalEpisodes,
+  }) {
+    final existing = _realList[id];
+    if (existing == null) {
+      _realList[id] = SavedAnime(
+        id,
+        title,
+        cover,
+        genres: genres,
+        totalEpisodes: totalEpisodes,
+      );
+    } else if (existing.status == AnimeWatchStatus.planToWatch) {
+      _realList.remove(id);
+    } else {
+      return;
     }
     _commit();
+  }
+
+  /// Imposta lo stato di un anime reale, creandolo se non era seguito.
+  /// Segnarlo come visto porta gli episodi visti al totale, se noto.
+  void setAnimeStatus(
+    int id,
+    String title,
+    String? cover,
+    AnimeWatchStatus status, {
+    List<String> genres = const [],
+    int? totalEpisodes,
+  }) {
+    final existing = _realList.remove(id);
+    final total = totalEpisodes ?? existing?.totalEpisodes;
+    var watched = existing?.episodesWatched ?? 0;
+    if (status == AnimeWatchStatus.completed && total != null) {
+      watched = total;
+    } else if (status == AnimeWatchStatus.planToWatch) {
+      watched = 0;
+    }
+    _realList[id] = SavedAnime(
+      id,
+      title,
+      cover ?? existing?.cover,
+      status: status,
+      episodesWatched: watched,
+      totalEpisodes: total,
+      genres: genres.isNotEmpty ? genres : (existing?.genres ?? const []),
+    );
+    _commit();
+  }
+
+  /// Aggiorna gli episodi visti; lo stato segue di conseguenza
+  /// (0 = da vedere, tutti = visto, altrimenti in corso).
+  void setEpisodesWatched(
+    int id,
+    String title,
+    String? cover,
+    int episodesWatched, {
+    List<String> genres = const [],
+    int? totalEpisodes,
+  }) {
+    final existing = _realList.remove(id);
+    final total = totalEpisodes ?? existing?.totalEpisodes;
+    var watched = episodesWatched < 0 ? 0 : episodesWatched;
+    if (total != null && watched > total) watched = total;
+    final status = watched == 0
+        ? AnimeWatchStatus.planToWatch
+        : (total != null && watched >= total)
+        ? AnimeWatchStatus.completed
+        : AnimeWatchStatus.watching;
+    _realList[id] = SavedAnime(
+      id,
+      title,
+      cover ?? existing?.cover,
+      status: status,
+      episodesWatched: watched,
+      totalEpisodes: total,
+      genres: genres.isNotEmpty ? genres : (existing?.genres ?? const []),
+    );
+    _commit();
+  }
+
+  void removeRealAnime(int id) {
+    if (_realList.remove(id) != null) _commit();
   }
 
   void toggleWatchlist(String seriesId) {
@@ -205,7 +328,15 @@ class AppState extends ChangeNotifier {
         'watchlist': _watchlist.toList(),
         'realList': [
           for (final a in _realList.values)
-            {'id': a.id, 'title': a.title, 'cover': a.cover},
+            {
+              'id': a.id,
+              'title': a.title,
+              'cover': a.cover,
+              'status': a.status.name,
+              'episodesWatched': a.episodesWatched,
+              'totalEpisodes': a.totalEpisodes,
+              'genres': a.genres,
+            },
         ],
         'progress': _progress,
         'history': _history,
@@ -227,10 +358,21 @@ class AppState extends ChangeNotifier {
       _watchlist.addAll((data['watchlist'] as List? ?? []).cast<String>());
       for (final a in (data['realList'] as List? ?? [])) {
         final m = a as Map<String, dynamic>;
+        // I dati salvati dalle versioni precedenti hanno solo
+        // id/titolo/copertina: valgono come "da vedere".
         _realList[m['id'] as int] = SavedAnime(
           m['id'] as int,
           m['title'] as String,
           m['cover'] as String?,
+          status: AnimeWatchStatus.values.firstWhere(
+            (s) => s.name == m['status'],
+            orElse: () => AnimeWatchStatus.planToWatch,
+          ),
+          episodesWatched: (m['episodesWatched'] as num?)?.toInt() ?? 0,
+          totalEpisodes: (m['totalEpisodes'] as num?)?.toInt(),
+          genres: [
+            for (final g in (m['genres'] as List? ?? const [])) g as String,
+          ],
         );
       }
       _progress.addAll(
@@ -251,9 +393,31 @@ class AppState extends ChangeNotifier {
   }
 }
 
+/// Stato di visione di un anime reale.
+enum AnimeWatchStatus {
+  planToWatch('Da vedere'),
+  watching('In corso'),
+  completed('Visto');
+
+  const AnimeWatchStatus(this.label);
+  final String label;
+}
+
 class SavedAnime {
-  const SavedAnime(this.id, this.title, this.cover);
+  const SavedAnime(
+    this.id,
+    this.title,
+    this.cover, {
+    this.status = AnimeWatchStatus.planToWatch,
+    this.episodesWatched = 0,
+    this.totalEpisodes,
+    this.genres = const [],
+  });
   final int id;
   final String title;
   final String? cover;
+  final AnimeWatchStatus status;
+  final int episodesWatched;
+  final int? totalEpisodes;
+  final List<String> genres;
 }
