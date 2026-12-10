@@ -63,26 +63,60 @@ fragment card on Media {
     String query,
     Map<String, dynamic> variables,
   ) async {
-    final response = await _client
-        .post(
-          _endpoint,
-          headers: const {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-          body: jsonEncode({'query': query, 'variables': variables}),
-        )
-        .timeout(_timeout);
-    if (response.statusCode == 429) {
-      throw const AniListException(
-        'Troppe richieste ad AniList: riprova tra un minuto.',
-      );
+    // Le variabili vuote non vanno inviate: AniList le rifiuta in alcuni
+    // filtri (es. status_in), rispondendo con un errore.
+    final vars = {
+      for (final e in variables.entries)
+        if (e.value != null) e.key: e.value,
+    };
+    Object? lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(seconds: attempt * 2));
+      }
+      try {
+        final response = await _client
+            .post(
+              _endpoint,
+              headers: const {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'User-Agent': 'AniWave/1.0 (app personale)',
+              },
+              body: jsonEncode({'query': query, 'variables': vars}),
+            )
+            .timeout(_timeout);
+        if (response.statusCode == 429) {
+          throw const AniListException(
+            'Troppe richieste ad AniList: riprova tra un minuto.',
+          );
+        }
+        Object? body;
+        try {
+          body = jsonDecode(utf8.decode(response.bodyBytes));
+        } on FormatException {
+          body = null;
+        }
+        if (response.statusCode == 200 &&
+            body is Map &&
+            body['data'] != null) {
+          return body['data'] as Map<String, dynamic>;
+        }
+        lastError = AniListException(
+          'AniList non risponde (${response.statusCode}).',
+        );
+        // Errori temporanei del server: riprova. Altri codici no.
+        if (response.statusCode < 500 && response.statusCode != 403) break;
+      } on AniListException {
+        rethrow;
+      } catch (e) {
+        lastError = e;
+      }
     }
-    final body = jsonDecode(utf8.decode(response.bodyBytes));
-    if (response.statusCode != 200 || body is! Map || body['data'] == null) {
-      throw AniListException('AniList non risponde (${response.statusCode}).');
-    }
-    return body['data'] as Map<String, dynamic>;
+    if (lastError is AniListException) throw lastError;
+    throw const AniListException(
+      'AniList non risponde: controlla la connessione e riprova.',
+    );
   }
 
   /// Una pagina di anime: per tendenza, stagione, conclusi o ricerca.
