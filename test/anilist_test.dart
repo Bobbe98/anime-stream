@@ -16,6 +16,16 @@ void main() {
     expect(page.hasNextPage, isFalse);
   });
 
+  test('categoria Tutti: solo anime già usciti', () async {
+    expect(AnimeCategory.all.label, 'Tutti');
+    expect(
+      AnimeCategory.all.statuses,
+      ['FINISHED', 'RELEASING', 'HIATUS'],
+    );
+    final page = await fakeAniList().browse(category: AnimeCategory.all);
+    expect(page.items, isNotEmpty);
+  });
+
   test('scheda: solo i link STREAMING, trailer e testo pulito', () async {
     final d = await fakeAniList().detail(1);
     expect(d.streaming.map((l) => l.site), ['Crunchyroll']);

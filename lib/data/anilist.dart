@@ -95,7 +95,7 @@ fragment card on Media {
     final vars = <String, dynamic>{
       'page': page,
       'sort': [category.sort],
-      'status': category.status,
+      'statusIn': category.statuses,
       'season': category == AnimeCategory.season ? season.$1 : null,
       'seasonYear': category == AnimeCategory.season ? season.$2 : null,
       'search': (search == null || search.trim().isEmpty)
@@ -104,11 +104,11 @@ fragment card on Media {
     };
     if (vars['search'] != null) vars['sort'] = ['SEARCH_MATCH'];
     final data = await _query('''
-query (\$page: Int, \$sort: [MediaSort], \$status: MediaStatus,
+query (\$page: Int, \$sort: [MediaSort], \$statusIn: [MediaStatus],
        \$season: MediaSeason, \$seasonYear: Int, \$search: String) {
   Page(page: \$page, perPage: 30) {
     pageInfo { hasNextPage }
-    media(type: ANIME, sort: \$sort, status: \$status, season: \$season,
+    media(type: ANIME, sort: \$sort, status_in: \$statusIn, season: \$season,
           seasonYear: \$seasonYear, search: \$search, isAdult: false) { ...card }
   }
 }
@@ -218,16 +218,19 @@ class AniListException implements Exception {
 }
 
 enum AnimeCategory {
+  // Tutti gli anime già usciti (conclusi, in corso o in pausa),
+  // dai più seguiti: scorrendo si carica il resto del catalogo AniList.
+  all('Tutti', 'POPULARITY_DESC', ['FINISHED', 'RELEASING', 'HIATUS']),
   trending('Di tendenza', 'TRENDING_DESC', null),
   season('Stagione', 'POPULARITY_DESC', null),
-  airing('In corso', 'POPULARITY_DESC', 'RELEASING'),
-  upcoming('In arrivo', 'POPULARITY_DESC', 'NOT_YET_RELEASED'),
-  finished('Concluse', 'SCORE_DESC', 'FINISHED');
+  airing('In corso', 'POPULARITY_DESC', ['RELEASING']),
+  upcoming('In arrivo', 'POPULARITY_DESC', ['NOT_YET_RELEASED']),
+  finished('Concluse', 'SCORE_DESC', ['FINISHED']);
 
-  const AnimeCategory(this.label, this.sort, this.status);
+  const AnimeCategory(this.label, this.sort, this.statuses);
   final String label;
   final String sort;
-  final String? status;
+  final List<String>? statuses;
 }
 
 /// Stagione anime corrente (WINTER/SPRING/SUMMER/FALL) e anno.
