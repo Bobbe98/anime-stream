@@ -45,12 +45,6 @@ jobs:
       - name: Rinomina APK
         run: cp build/app/outputs/flutter-apk/app-release.apk AniWave-build-${{ github.run_number }}.apk
 
-      - name: Salva APK tra gli artefatti
-        uses: actions/upload-artifact@v4
-        with:
-          name: AniWave-apk
-          path: AniWave-build-${{ github.run_number }}.apk
-
       - name: Pubblica nella pagina Releases
         uses: softprops/action-gh-release@v2
         with:
